@@ -10,6 +10,7 @@
 #include <internal/utilities.h>
 #include <openamp/rpmsg.h>
 #include <metal/alloc.h>
+#include <kernel/dpl/DebugP.h>
 
 #include "rpmsg_internal.h"
 
@@ -328,12 +329,20 @@ int rpmsg_create_ept(struct rpmsg_endpoint *ept, struct rpmsg_device *rdev,
 	int status = RPMSG_SUCCESS;
 	uint32_t addr = src;
 
+	DebugP_log("[rpmsg] create_ept enter: name=%s src=0x%X dest=0x%X\r\n",
+		  name ? name : "NULL", src, dest);
+
 	if (!ept || !rdev || !cb)
 		return RPMSG_ERR_PARAM;
 
+	DebugP_log("[rpmsg] create_ept: acquiring mutex...\r\n");
 	metal_mutex_acquire(&rdev->lock);
+	DebugP_log("[rpmsg] create_ept: mutex acquired\r\n");
+
 	if (src == RPMSG_ADDR_ANY) {
+		DebugP_log("[rpmsg] create_ept: allocating address...\r\n");
 		addr = rpmsg_get_address(rdev->bitmap, rdev->bitnext, RPMSG_ADDR_BMP_SIZE);
+		DebugP_log("[rpmsg] create_ept: allocated addr=0x%X\r\n", addr);
 		if (addr == RPMSG_ADDR_ANY) {
 			status = RPMSG_ERR_ADDR;
 			goto ret_status;
@@ -359,20 +368,30 @@ int rpmsg_create_ept(struct rpmsg_endpoint *ept, struct rpmsg_device *rdev,
 		 */
 	}
 
+	DebugP_log("[rpmsg] create_ept: registering endpoint...\r\n");
 	rpmsg_register_endpoint(rdev, ept, name, addr, dest, cb, unbind_cb, ept->priv);
 	metal_mutex_release(&rdev->lock);
+	DebugP_log("[rpmsg] create_ept: endpoint registered, mutex released\r\n");
 
 	/* Send NS announcement to remote processor */
+	DebugP_log("[rpmsg] create_ept: support_ns=%d name[0]=%d dest_addr=0x%X\r\n",
+		  rdev->support_ns, ept->name[0], ept->dest_addr);
 	if (ept->name[0] && rdev->support_ns &&
-	    ept->dest_addr == RPMSG_ADDR_ANY)
+	    ept->dest_addr == RPMSG_ADDR_ANY) {
+		DebugP_log("[rpmsg] create_ept: sending NS message...\r\n");
 		status = rpmsg_send_ns_message(ept, RPMSG_NS_CREATE);
+		DebugP_log("[rpmsg] create_ept: NS message sent, status=%d\r\n", status);
+	}
 
 	if (status)
 		rpmsg_unregister_endpoint(ept);
+
+	DebugP_log("[rpmsg] create_ept: done, status=%d\r\n", status);
 	return status;
 
 ret_status:
 	metal_mutex_release(&rdev->lock);
+	DebugP_log("[rpmsg] create_ept: error path, status=%d\r\n", status);
 	return status;
 }
 
